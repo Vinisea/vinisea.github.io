@@ -1,3 +1,5 @@
+import { clearSession, getToken } from './session'
+
 const API_URL = (
   import.meta.env.VITE_API_URL || 'https://vinisea-github-io.onrender.com/api'
 ).replace(/\/+$/, '')
@@ -6,7 +8,7 @@ const API_ORIGIN = new URL(API_URL).origin
 async function request(path, options = {}) {
   const { body, headers = {}, ...requestOptions } = options
   const requestHeaders = new Headers(headers)
-  const token = window.localStorage.getItem('portfolio-token')
+  const token = getToken()
   const isFormData = body instanceof FormData
 
   if (token) {
@@ -34,6 +36,10 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      clearSession()
+    }
+
     throw new Error(responseBody?.message || `A solicitação falhou (${response.status}).`)
   }
 
@@ -50,6 +56,14 @@ export function getActivity(id) {
 
 export function getCategories() {
   return request('/categoria/listar')
+}
+
+export function login(credentials) {
+  return request('/user/login', { method: 'POST', body: credentials })
+}
+
+export function registerAccount(account) {
+  return request('/user/cadastrar', { method: 'POST', body: account })
 }
 
 export function resolveImageUrl(imagePath) {

@@ -1,5 +1,19 @@
 import { useEffect, useState } from 'react'
-import { getActivities, getActivity, getCategories, resolveImageUrl } from './api'
+import {
+  getActivities,
+  getActivity,
+  getCategories,
+  login,
+  registerAccount,
+  resolveImageUrl,
+} from './api'
+import {
+  addSessionListener,
+  clearSession,
+  getSessionName,
+  hasSession,
+  saveSession,
+} from './session'
 import './App.css'
 
 const institutions = [
@@ -31,16 +45,23 @@ function readLocation() {
   }
 }
 
-function Header() {
+function Header({ authenticated, onLogout }) {
   return (
     <header className="site-header">
       <a className="brand" href="#/" aria-label="Meu Portfólio, página inicial">
         <span className="brand-mark" aria-hidden="true">v.</span>
         <span>Meu Portfólio</span>
       </a>
-      <a className="admin-link" href="#/admin/login">
-        Acesso administrativo <span aria-hidden="true">↗</span>
-      </a>
+      {authenticated ? (
+        <div className="header-actions">
+          <a className="admin-link" href="#/admin">Painel administrativo <span aria-hidden="true">↗</span></a>
+          <button className="logout-button" type="button" onClick={onLogout}>Sair</button>
+        </div>
+      ) : (
+        <a className="admin-link" href="#/admin/login">
+          Acesso administrativo <span aria-hidden="true">↗</span>
+        </a>
+      )}
     </header>
   )
 }
@@ -364,22 +385,212 @@ function ActivityDetailPage({ id }) {
   )
 }
 
-function AdminPlaceholder() {
+function PasswordField({ id, label, value, onChange, autoComplete }) {
+  const [visible, setVisible] = useState(false)
+
   return (
-    <main className="catalog-page page-width">
-      <a className="back-link" href="#/">← Voltar ao portfólio</a>
-      <div className="catalog-placeholder admin-placeholder">
-        <span className="placeholder-mark" aria-hidden="true">✳</span>
-        <h1>Área administrativa</h1>
-        <p>Entre para organizar as atividades do portfólio.</p>
-        <a className="button button-dark" href="#/admin/login">Continuar para entrar</a>
+    <div className="form-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="password-input">
+        <input
+          autoComplete={autoComplete}
+          id={id}
+          minLength={id === 'password' ? 8 : undefined}
+          onChange={onChange}
+          required
+          type={visible ? 'text' : 'password'}
+          value={value}
+        />
+        <button
+          aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
+          onClick={() => setVisible(!visible)}
+          type="button"
+        >
+          {visible ? 'Ocultar' : 'Mostrar'}
+        </button>
       </div>
+    </div>
+  )
+}
+
+function AuthPage({ mode }) {
+  const isRegister = mode === 'register'
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+
+    if (isRegister && password !== confirmPassword) {
+      setError('As senhas não correspondem.')
+      return
+    }
+
+    setSubmitting(true)
+
+    try {
+      const session = isRegister
+        ? await registerAccount({ nome: name, email, senha: password, verificarSenha: confirmPassword })
+        : await login({ email, senha: password })
+
+      saveSession(session)
+      window.location.hash = '#/admin'
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Não foi possível concluir o acesso.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <main className="auth-page page-width">
+      <section className="auth-card">
+        <a className="back-link" href="#/">← Voltar ao portfólio</a>
+        <p className="eyebrow">{isRegister ? 'CONFIGURAÇÃO INICIAL' : 'ÁREA RESTRITA'}</p>
+        <h1>{isRegister ? 'Criar conta de administrador' : 'Boas-vindas de volta.'}</h1>
+        <p className="auth-description">
+          {isRegister
+            ? 'Cadastre a conta que será usada para gerenciar seu portfólio.'
+            : 'Entre para cuidar das atividades e categorias do seu portfólio.'}
+        </p>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {isRegister && (
+            <div className="form-field">
+              <label htmlFor="name">Nome</label>
+              <input
+                autoComplete="name"
+                id="name"
+                maxLength={100}
+                onChange={(event) => setName(event.target.value)}
+                required
+                value={name}
+              />
+            </div>
+          )}
+          <div className="form-field">
+            <label htmlFor="email">E-mail</label>
+            <input
+              autoComplete="email"
+              id="email"
+              onChange={(event) => setEmail(event.target.value)}
+              required
+              type="email"
+              value={email}
+            />
+          </div>
+          <PasswordField
+            autoComplete={isRegister ? 'new-password' : 'current-password'}
+            id="password"
+            label="Senha"
+            onChange={(event) => setPassword(event.target.value)}
+            value={password}
+          />
+          {isRegister && (
+            <PasswordField
+              autoComplete="new-password"
+              id="confirm-password"
+              label="Confirme a senha"
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              value={confirmPassword}
+            />
+          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="button button-dark auth-submit" disabled={submitting} type="submit">
+            {submitting ? 'Aguarde…' : isRegister ? 'Criar conta' : 'Entrar'}
+          </button>
+        </form>
+        <p className="auth-switch">
+          {isRegister ? 'Já tem uma conta?' : 'Primeiro acesso?'}
+          {' '}
+          <a href={isRegister ? '#/admin/login' : '#/admin/cadastro'}>
+            {isRegister ? 'Entrar' : 'Criar a conta inicial'}
+          </a>
+        </p>
+      </section>
+    </main>
+  )
+}
+
+function AdminDashboard() {
+  const [counts, setCounts] = useState({ activities: null, categories: null })
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    Promise.all([getActivities(), getCategories()])
+      .then(([activities, categories]) => {
+        if (active) setCounts({ activities: activities.length, categories: categories.length })
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar o resumo.')
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  return (
+    <main className="admin-page page-width">
+      <div className="admin-heading">
+        <p className="eyebrow">ESPAÇO DO CRIADOR</p>
+        <h1>Painel administrativo</h1>
+        <p>Olá, {getSessionName()}. Gerencie o conteúdo do seu portfólio em um só lugar.</p>
+      </div>
+      <section className="dashboard-stats" aria-label="Resumo do portfólio">
+        <article className="stat-card">
+          <span className="stat-icon" aria-hidden="true">◷</span>
+          <strong>{counts.activities ?? '—'}</strong>
+          <span>atividades cadastradas</span>
+        </article>
+        <article className="stat-card">
+          <span className="stat-icon" aria-hidden="true">◈</span>
+          <strong>{counts.categories ?? '—'}</strong>
+          <span>categorias cadastradas</span>
+        </article>
+      </section>
+      {error && <p className="form-error" role="alert">Não foi possível atualizar o resumo: {error}</p>}
+      <section className="admin-actions" aria-label="Ações administrativas">
+        <a className="admin-action-card" href="#/admin/atividades/nova">
+          <span className="admin-action-icon" aria-hidden="true">＋</span>
+          <span className="admin-action-copy">
+            <strong>Criar atividade</strong>
+            <span>Compartilhe um novo projeto ou aprendizado.</span>
+          </span>
+          <span className="institution-arrow" aria-hidden="true">↗</span>
+        </a>
+        <a className="admin-action-card" href="#/admin/atividades">
+          <span className="admin-action-icon" aria-hidden="true">✎</span>
+          <span className="admin-action-copy">
+            <strong>Editar atividades</strong>
+            <span>Atualize projetos já publicados no portfólio.</span>
+          </span>
+          <span className="institution-arrow" aria-hidden="true">↗</span>
+        </a>
+        <a className="admin-action-card" href="#/admin/categorias">
+          <span className="admin-action-icon" aria-hidden="true">▦</span>
+          <span className="admin-action-copy">
+            <strong>Gerenciar categorias</strong>
+            <span>Organize as áreas de conhecimento do portfólio.</span>
+          </span>
+          <span className="institution-arrow" aria-hidden="true">↗</span>
+        </a>
+      </section>
     </main>
   )
 }
 
 function App() {
   const [location, setLocation] = useState(readLocation)
+  const [authenticated, setAuthenticated] = useState(hasSession)
 
   useEffect(() => {
     const updateLocation = () => setLocation(readLocation())
@@ -387,15 +598,30 @@ function App() {
     return () => window.removeEventListener('hashchange', updateLocation)
   }, [])
 
+  useEffect(() => addSessionListener(() => setAuthenticated(hasSession())), [])
+
+  const isRegisterPage = location.path === '/admin/cadastro'
+  const adminPage = location.path.startsWith('/admin')
+
   return (
     <div className="app-shell">
-      <Header />
-      {location.path === '/catalogo' ? (
+      <Header
+        authenticated={authenticated}
+        onLogout={() => {
+          clearSession()
+          window.location.hash = '#/'
+        }}
+      />
+      {adminPage && !authenticated && !isRegisterPage ? (
+        <AuthPage mode="login" />
+      ) : adminPage && !authenticated && isRegisterPage ? (
+        <AuthPage mode="register" />
+      ) : adminPage ? (
+        <AdminDashboard />
+      ) : location.path === '/catalogo' ? (
         <CatalogPage institution={location.institution} />
       ) : location.path.startsWith('/atividade/') ? (
         <ActivityDetailPage id={location.path.split('/')[2]} />
-      ) : location.path.startsWith('/admin') ? (
-        <AdminPlaceholder />
       ) : (
         <HomePage />
       )}
