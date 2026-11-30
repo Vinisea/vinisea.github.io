@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getActivities, getActivity, getCategories, resolveImageUrl } from './api'
 import './App.css'
 
 const institutions = [
@@ -124,6 +125,44 @@ function CatalogPage({ institution }) {
   const selectedInstitution = institutions.find((item) => item.name === institution)
     ? institution
     : 'Todas'
+  const [activities, setActivities] = useState([])
+  const [categories, setCategories] = useState([])
+  const [selectedCategory, setSelectedCategory] = useState('Todas')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    Promise.all([getActivities(), getCategories()])
+      .then(([activityData, categoryData]) => {
+        if (!active) return
+        setActivities(activityData)
+        setCategories(categoryData)
+        setError('')
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar o portfólio.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const matchingActivities = activities.filter((activity) => {
+    const matchesInstitution = selectedInstitution === 'Todas'
+      || activity.instituicao === selectedInstitution
+    const matchesCategory = selectedCategory === 'Todas'
+      || String(activity.id_categoria) === selectedCategory
+
+    return matchesInstitution && matchesCategory
+  })
 
   return (
     <main className="catalog-page page-width">
@@ -131,13 +170,196 @@ function CatalogPage({ institution }) {
       <div className="catalog-heading">
         <p className="eyebrow">PORTFÓLIO · {selectedInstitution.toUpperCase()}</p>
         <h1>{selectedInstitution === 'Todas' ? 'Todas as atividades' : `Projetos do ${selectedInstitution}`}</h1>
-        <p>Escolha uma categoria para encontrar o que você quer explorar.</p>
+        <p>Explore os projetos e aprendizados organizados por categoria.</p>
       </div>
-      <div className="catalog-placeholder">
-        <span className="placeholder-mark" aria-hidden="true">✳</span>
-        <h2>Seu próximo projeto está por aqui.</h2>
-        <p>As categorias e atividades serão organizadas nesta coleção.</p>
+
+      <section className="category-filter" aria-label="Filtrar por categoria">
+        <button
+          className={`filter-chip${selectedCategory === 'Todas' ? ' filter-chip-active' : ''}`}
+          type="button"
+          aria-pressed={selectedCategory === 'Todas'}
+          onClick={() => setSelectedCategory('Todas')}
+        >
+          Todas
+        </button>
+        {categories.map((category) => (
+          <button
+            className={`filter-chip${selectedCategory === String(category.id_categoria) ? ' filter-chip-active' : ''}`}
+            type="button"
+            aria-pressed={selectedCategory === String(category.id_categoria)}
+            key={category.id_categoria}
+            onClick={() => setSelectedCategory(String(category.id_categoria))}
+          >
+            {category.nome}
+          </button>
+        ))}
+      </section>
+
+      {loading ? (
+        <p className="catalog-message" role="status">Carregando atividades e categorias…</p>
+      ) : error ? (
+        <div className="catalog-message catalog-message-error" role="alert">
+          <p>Não foi possível carregar o portfólio: {error}</p>
+          <button className="filter-chip" type="button" onClick={() => window.location.reload()}>
+            Tentar novamente
+          </button>
+        </div>
+      ) : matchingActivities.length ? (
+        <div className="activity-grid">
+          {matchingActivities.map((activity) => (
+            <ActivityCard activity={activity} key={activity.id_atividade} />
+          ))}
+        </div>
+      ) : (
+        <div className="catalog-message catalog-empty">
+          <span className="placeholder-mark" aria-hidden="true">✳</span>
+          <h2>Nenhuma atividade por aqui ainda.</h2>
+          <p>
+            {selectedCategory !== 'Todas'
+              ? 'Experimente outra categoria para continuar explorando.'
+              : 'Novos projetos aparecerão nesta coleção em breve.'}
+          </p>
+        </div>
+      )}
+    </main>
+  )
+}
+
+function formatDate(date) {
+  if (!date) return 'Data não informada'
+
+  const parsedDate = new Date(`${date}T12:00:00`)
+  return Number.isNaN(parsedDate.getTime())
+    ? 'Data não informada'
+    : new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(parsedDate)
+}
+
+function ActivityCard({ activity }) {
+  const [imageError, setImageError] = useState(false)
+
+  return (
+    <article className="activity-card">
+      <a className="activity-image-link" href={`#/atividade/${activity.id_atividade}`}>
+        {activity.img_url && !imageError ? (
+          <img
+            className="activity-image"
+            src={resolveImageUrl(activity.img_url)}
+            alt=""
+            loading="lazy"
+            onError={() => setImageError(true)}
+          />
+        ) : (
+          <div className="activity-image-fallback" aria-label="Imagem indisponível">
+            <span aria-hidden="true">✳</span>
+            <span>Imagem indisponível</span>
+          </div>
+        )}
+      </a>
+      <div className="activity-card-content">
+        <div className="activity-card-meta">
+          <span>{activity.categoria?.nome || 'Atividade'}</span>
+          <span>{activity.instituicao}</span>
+        </div>
+        <h2><a href={`#/atividade/${activity.id_atividade}`}>{activity.titulo}</a></h2>
+        <p>{activity.descricao}</p>
+        <div className="activity-card-footer">
+          <span>{formatDate(activity.dataEntrega)}</span>
+          <a href={`#/atividade/${activity.id_atividade}`} aria-label={`Ver detalhes de ${activity.titulo}`}>
+            Explorar <span aria-hidden="true">↗</span>
+          </a>
+        </div>
       </div>
+    </article>
+  )
+}
+
+function ActivityDetailPage({ id }) {
+  const [activity, setActivity] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [imageError, setImageError] = useState(false)
+
+  useEffect(() => {
+    let active = true
+
+    getActivity(id)
+      .then((activityData) => {
+        if (active) setActivity(activityData)
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar a atividade.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  if (loading) {
+    return <main className="catalog-page page-width"><p className="catalog-message" role="status">Carregando atividade…</p></main>
+  }
+
+  if (error || !activity) {
+    return (
+      <main className="catalog-page page-width">
+        <a className="back-link" href="#/">← Voltar ao início</a>
+        <div className="catalog-message catalog-message-error" role="alert">
+          {error || 'Atividade não encontrada.'}
+        </div>
+      </main>
+    )
+  }
+
+  const institution = activity.instituicao || 'Todas'
+  const skills = activity.habilidades?.split(',').map((skill) => skill.trim()).filter(Boolean) || []
+
+  return (
+    <main className="detail-page page-width">
+      <a className="back-link" href={`#/catalogo?instituicao=${institution}`}>← Voltar aos projetos</a>
+      <article className="activity-detail">
+        <div className="detail-cover">
+          {activity.img_url && !imageError ? (
+            <img
+              src={resolveImageUrl(activity.img_url)}
+              alt={activity.titulo}
+              onError={() => setImageError(true)}
+            />
+          ) : (
+            <div className="activity-image-fallback" aria-label="Imagem indisponível">
+              <span aria-hidden="true">✳</span>
+              <span>Imagem indisponível</span>
+            </div>
+          )}
+        </div>
+        <div className="detail-content">
+          <div className="activity-card-meta">
+            <span>{activity.categoria?.nome || 'Atividade'}</span>
+            <span>{institution}</span>
+            <span>{formatDate(activity.dataEntrega)}</span>
+          </div>
+          <h1>{activity.titulo}</h1>
+          <p className="detail-description">{activity.descricao}</p>
+          {activity.tecnologias && (
+            <section className="detail-section">
+              <h2>Tecnologias</h2>
+              <p>{activity.tecnologias}</p>
+            </section>
+          )}
+          {skills.length > 0 && (
+            <section className="detail-section">
+              <h2>Habilidades praticadas</h2>
+              <div className="skill-list">
+                {skills.map((skill) => <span className="skill-chip" key={skill}>{skill}</span>)}
+              </div>
+            </section>
+          )}
+        </div>
+      </article>
     </main>
   )
 }
@@ -170,6 +392,8 @@ function App() {
       <Header />
       {location.path === '/catalogo' ? (
         <CatalogPage institution={location.institution} />
+      ) : location.path.startsWith('/atividade/') ? (
+        <ActivityDetailPage id={location.path.split('/')[2]} />
       ) : location.path.startsWith('/admin') ? (
         <AdminPlaceholder />
       ) : (
