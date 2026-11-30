@@ -66,6 +66,21 @@ export function registerAccount(account) {
   return request('/user/cadastrar', { method: 'POST', body: account })
 }
 
+export function createActivity(activity) {
+  return request('/atividade/cadastrar', { method: 'POST', body: activity })
+}
+
+export function updateActivity(id, activity) {
+  return request(`/atividade/atualizar/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: activity,
+  })
+}
+
+export function deleteActivity(id) {
+  return request(`/atividade/deletar/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function resolveImageUrl(imagePath) {
   if (!imagePath) return ''
 

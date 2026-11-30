@@ -3,9 +3,12 @@ import {
   getActivities,
   getActivity,
   getCategories,
+  createActivity,
+  deleteActivity,
   login,
   registerAccount,
   resolveImageUrl,
+  updateActivity,
 } from './api'
 import {
   addSessionListener,
@@ -516,6 +519,431 @@ function AuthPage({ mode }) {
   )
 }
 
+function getTodayString() {
+  const date = new Date()
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+  return localDate.toISOString().slice(0, 10)
+}
+
+function AdminActivityList() {
+  const [activities, setActivities] = useState([])
+  const [categories, setCategories] = useState([])
+  const [search, setSearch] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('Todas')
+  const [selectedInstitution, setSelectedInstitution] = useState('Todas')
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [deletingId, setDeletingId] = useState(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState(
+    () => window.sessionStorage.getItem('portfolio-activity-feedback') || '',
+  )
+  const pageSize = 8
+
+  useEffect(() => {
+    let active = true
+
+    Promise.all([getActivities(), getCategories()])
+      .then(([activityData, categoryData]) => {
+        if (!active) return
+        setActivities(activityData)
+        setCategories(categoryData)
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar as atividades.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    window.sessionStorage.removeItem('portfolio-activity-feedback')
+  }, [])
+
+  const matchingActivities = activities.filter((activity) => {
+    const matchesCategory = selectedCategory === 'Todas'
+      || String(activity.id_categoria) === selectedCategory
+    const matchesInstitution = selectedInstitution === 'Todas'
+      || activity.instituicao === selectedInstitution
+    const searchText = `${activity.titulo} ${activity.categoria?.nome || ''}`.toLowerCase()
+
+    return matchesCategory
+      && matchesInstitution
+      && searchText.includes(search.trim().toLowerCase())
+  })
+  const totalPages = Math.max(1, Math.ceil(matchingActivities.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const visibleActivities = matchingActivities.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  async function handleDelete(activity) {
+    if (!window.confirm(`Excluir "${activity.titulo}"? Essa ação não pode ser desfeita.`)) return
+
+    setDeletingId(activity.id_atividade)
+    setError('')
+
+    try {
+      await deleteActivity(activity.id_atividade)
+      setActivities((current) => current.filter((item) => item.id_atividade !== activity.id_atividade))
+      setNotice('Atividade excluída com sucesso.')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Não foi possível excluir a atividade.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  return (
+    <main className="admin-page page-width">
+      <a className="back-link" href="#/admin">← Voltar ao painel</a>
+      <div className="admin-heading admin-list-heading">
+        <p className="eyebrow">CONTEÚDO DO PORTFÓLIO</p>
+        <h1>Atividades cadastradas</h1>
+        <p>Busque, filtre, edite ou remova atividades do seu portfólio.</p>
+      </div>
+      <div className="admin-list-toolbar">
+        <label className="search-field">
+          <span className="visually-hidden">Buscar atividade</span>
+          <input
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+            placeholder="Buscar atividade"
+            type="search"
+            value={search}
+          />
+        </label>
+        <label className="toolbar-select">
+          <span className="visually-hidden">Filtrar por categoria</span>
+          <select
+            onChange={(event) => {
+              setSelectedCategory(event.target.value)
+              setPage(1)
+            }}
+            value={selectedCategory}
+          >
+            <option value="Todas">Todas as categorias</option>
+            {categories.map((category) => (
+              <option key={category.id_categoria} value={String(category.id_categoria)}>{category.nome}</option>
+            ))}
+          </select>
+        </label>
+        <label className="toolbar-select">
+          <span className="visually-hidden">Filtrar por instituição</span>
+          <select
+            onChange={(event) => {
+              setSelectedInstitution(event.target.value)
+              setPage(1)
+            }}
+            value={selectedInstitution}
+          >
+            <option value="Todas">Todas as instituições</option>
+            <option value="SESI">SESI</option>
+            <option value="SENAI">SENAI</option>
+          </select>
+        </label>
+        <a className="button button-dark" href="#/admin/atividades/nova">＋ Nova atividade</a>
+      </div>
+      {notice && <p className="form-success" role="status">{notice}</p>}
+      {error && <p className="form-error" role="alert">Não foi possível concluir a operação: {error}</p>}
+      {loading ? (
+        <p className="catalog-message" role="status">Carregando atividades…</p>
+      ) : matchingActivities.length ? (
+        <>
+          <div className="table-wrap">
+            <table className="activity-table">
+              <thead>
+                <tr>
+                  <th scope="col">Área</th>
+                  <th scope="col">Atividade</th>
+                  <th scope="col">Instituição</th>
+                  <th scope="col">Data</th>
+                  <th scope="col">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleActivities.map((activity) => (
+                  <tr key={activity.id_atividade}>
+                    <td>{activity.categoria?.nome || 'Sem categoria'}</td>
+                    <td>{activity.titulo}</td>
+                    <td>{activity.instituicao}</td>
+                    <td>{formatDate(activity.dataEntrega)}</td>
+                    <td>
+                      <div className="table-actions">
+                        <a className="small-action" href={`#/admin/atividades/${activity.id_atividade}`}>Editar</a>
+                        <button
+                          className="small-action small-action-danger"
+                          disabled={deletingId === activity.id_atividade}
+                          onClick={() => handleDelete(activity)}
+                          type="button"
+                        >
+                          {deletingId === activity.id_atividade ? 'Excluindo…' : 'Excluir'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="pagination">
+            <span>
+              Mostrando {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, matchingActivities.length)} de {matchingActivities.length} atividades
+            </span>
+            <div className="pagination-actions">
+              <button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} type="button">← Anterior</button>
+              <span>{currentPage} / {totalPages}</span>
+              <button disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} type="button">Próxima →</button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="catalog-message catalog-empty">
+          <span className="placeholder-mark" aria-hidden="true">✳</span>
+          <h2>{activities.length ? 'Nenhuma atividade encontrada.' : 'Seu portfólio ainda está vazio.'}</h2>
+          <p>{activities.length ? 'Ajuste os filtros ou a busca.' : 'Crie a primeira atividade para começar a compartilhar seus projetos.'}</p>
+        </div>
+      )}
+    </main>
+  )
+}
+
+function ActivityForm({ activityId }) {
+  const isEditing = Boolean(activityId)
+  const [categories, setCategories] = useState([])
+  const [fields, setFields] = useState({
+    titulo: '',
+    descricao: '',
+    tecnologias: '',
+    instituicao: 'SENAI',
+    habilidades: '',
+    dataEntrega: getTodayString(),
+    id_categoria: '',
+  })
+  const [activity, setActivity] = useState(null)
+  const [imageFile, setImageFile] = useState(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [existingImageError, setExistingImageError] = useState(false)
+  const [loading, setLoading] = useState(isEditing)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    const activityRequest = activityId ? getActivity(activityId) : Promise.resolve(null)
+    Promise.all([getCategories(), activityRequest])
+      .then(([categoryData, activityData]) => {
+        if (!active) return
+        setCategories(categoryData)
+        if (activityData) {
+          setActivity(activityData)
+          setFields({
+            titulo: activityData.titulo || '',
+            descricao: activityData.descricao || '',
+            tecnologias: activityData.tecnologias || '',
+            instituicao: activityData.instituicao || 'SENAI',
+            habilidades: activityData.habilidades || '',
+            dataEntrega: activityData.dataEntrega || getTodayString(),
+            id_categoria: String(activityData.id_categoria || ''),
+          })
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar os dados da atividade.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activityId])
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  function updateField(event) {
+    const { name, value } = event.target
+    setFields((current) => ({ ...current, [name]: value }))
+  }
+
+  function chooseImage(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    if (!allowedTypes.includes(file.type)) {
+      setError('Escolha uma imagem PNG, JPEG ou WebP.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('A imagem deve ter no máximo 5 MB.')
+      return
+    }
+
+    setError('')
+    setPreviewUrl(URL.createObjectURL(file))
+    setImageFile(file)
+    setExistingImageError(false)
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+
+    if (!isEditing && !imageFile) {
+      setError('Adicione uma imagem para cadastrar a atividade.')
+      return
+    }
+
+    const formData = new FormData()
+    Object.entries(fields).forEach(([name, value]) => {
+      if (name !== 'tecnologias' || value.trim()) {
+        formData.append(name, value.trim())
+      }
+    })
+    if (imageFile) formData.append('imagem', imageFile)
+
+    setSaving(true)
+
+    try {
+      if (isEditing) {
+        await updateActivity(activityId, formData)
+      } else {
+        await createActivity(formData)
+      }
+
+      window.sessionStorage.setItem(
+        'portfolio-activity-feedback',
+        isEditing ? 'Atividade atualizada com sucesso.' : 'Atividade criada com sucesso.',
+      )
+      window.location.hash = '#/admin/atividades'
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Não foi possível salvar a atividade.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return <main className="admin-page page-width"><p className="catalog-message" role="status">Carregando dados da atividade…</p></main>
+  }
+
+  if (error && isEditing && !activity) {
+    return (
+      <main className="admin-page page-width">
+        <a className="back-link" href="#/admin/atividades">← Voltar às atividades</a>
+        <p className="form-error" role="alert">Não foi possível abrir esta atividade: {error}</p>
+      </main>
+    )
+  }
+
+  return (
+    <main className="admin-page page-width">
+      <a className="back-link" href="#/admin/atividades">← Voltar às atividades</a>
+      <div className="admin-heading admin-list-heading">
+        <p className="eyebrow">{isEditing ? 'ATUALIZE SEU PORTFÓLIO' : 'NOVO PROJETO'}</p>
+        <h1>{isEditing ? 'Editar atividade' : 'Cadastrar atividade'}</h1>
+        <p>{isEditing ? 'Atualize os dados e mantenha seu conteúdo organizado.' : 'Conte um pouco sobre o que você desenvolveu e aprendeu.'}</p>
+      </div>
+
+      {categories.length === 0 && (
+        <p className="form-error" role="alert">
+          Cadastre uma categoria antes de criar atividades. <a href="#/admin/categorias">Gerenciar categorias</a>
+        </p>
+      )}
+
+      <form className="activity-form" onSubmit={handleSubmit}>
+        <div className="activity-form-main">
+          <div className="form-field">
+            <label htmlFor="titulo">Título da atividade</label>
+            <input id="titulo" maxLength={150} minLength={4} name="titulo" onChange={updateField} required value={fields.titulo} />
+          </div>
+          <div className="form-field">
+            <label htmlFor="descricao">Descrição</label>
+            <textarea id="descricao" name="descricao" onChange={updateField} required rows={5} value={fields.descricao} />
+          </div>
+          <div className="form-field">
+            <label htmlFor="tecnologias">Tecnologias</label>
+            <input id="tecnologias" maxLength={40} minLength={2} name="tecnologias" onChange={updateField} value={fields.tecnologias} />
+            <span className="field-hint">Opcional · até 40 caracteres</span>
+          </div>
+        </div>
+        <div className="activity-form-side">
+          <div className="image-upload-card">
+            <div className="image-preview">
+              {previewUrl ? (
+                <img alt="Prévia da nova imagem" src={previewUrl} />
+              ) : activity?.img_url && !existingImageError ? (
+                <img
+                  alt="Imagem atual da atividade"
+                  onError={() => setExistingImageError(true)}
+                  src={resolveImageUrl(activity.img_url)}
+                />
+              ) : (
+                <div className="upload-placeholder"><span aria-hidden="true">＋</span><span>Adicionar uma imagem</span></div>
+              )}
+            </div>
+            <label className="file-picker">
+              <input accept="image/png,image/jpeg,image/webp" onChange={chooseImage} type="file" />
+              <span>{imageFile ? 'Trocar imagem' : activity?.img_url ? 'Trocar imagem' : 'Escolher imagem'}</span>
+            </label>
+            <span className="field-hint">PNG, JPEG ou WebP · até 5 MB {isEditing && '· opcional'}</span>
+          </div>
+          <div className="form-field">
+            <label htmlFor="dataEntrega">Data da atividade</label>
+            <input id="dataEntrega" max={getTodayString()} name="dataEntrega" onChange={updateField} required type="date" value={fields.dataEntrega} />
+          </div>
+          <div className="form-field">
+            <label htmlFor="instituicao">Instituição</label>
+            <select id="instituicao" name="instituicao" onChange={updateField} required value={fields.instituicao}>
+              <option value="SESI">SESI</option>
+              <option value="SENAI">SENAI</option>
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="id_categoria">Área de conhecimento</label>
+            <select id="id_categoria" name="id_categoria" onChange={updateField} required value={fields.id_categoria}>
+              <option disabled value="">Selecione uma categoria</option>
+              {categories.map((category) => (
+                <option key={category.id_categoria} value={String(category.id_categoria)}>{category.nome}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="habilidades">Habilidades</label>
+            <input id="habilidades" maxLength={15} minLength={2} name="habilidades" onChange={updateField} required value={fields.habilidades} />
+            <span className="field-hint">De 2 a 15 caracteres, conforme a validação da API</span>
+          </div>
+        </div>
+        {error && <p className="form-error activity-form-error" role="alert">{error}</p>}
+        <div className="activity-form-footer">
+          <p>As alterações serão refletidas no portfólio após salvar.</p>
+          <div>
+            <a className="button button-light" href="#/admin/atividades">Cancelar</a>
+            <button className="button button-dark" disabled={saving || categories.length === 0} type="submit">
+              {saving ? 'Salvando…' : isEditing ? 'Salvar alterações' : 'Criar atividade'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </main>
+  )
+}
+
 function AdminDashboard() {
   const [counts, setCounts] = useState({ activities: null, categories: null })
   const [error, setError] = useState('')
@@ -616,6 +1044,12 @@ function App() {
         <AuthPage mode="login" />
       ) : adminPage && !authenticated && isRegisterPage ? (
         <AuthPage mode="register" />
+      ) : location.path === '/admin/atividades' ? (
+        <AdminActivityList />
+      ) : location.path === '/admin/atividades/nova' ? (
+        <ActivityForm />
+      ) : location.path.startsWith('/admin/atividades/') ? (
+        <ActivityForm activityId={location.path.split('/')[3]} />
       ) : adminPage ? (
         <AdminDashboard />
       ) : location.path === '/catalogo' ? (
