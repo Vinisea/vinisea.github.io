@@ -21,6 +21,8 @@ import {
   saveSession,
 } from './session'
 import './App.css'
+import minhaFoto from "./assets/minha-foto.jpg"
+
 
 const institutions = [
   {
@@ -55,7 +57,7 @@ function Header({ authenticated, onLogout }) {
   return (
     <header className="site-header">
       <a className="brand" href="#/" aria-label="Meu Portfólio, página inicial">
-        <span className="brand-mark" aria-hidden="true">v.</span>
+        <span className="brand-mark" aria-hidden="true">M.P.</span>
         <span>Meu Portfólio</span>
       </a>
       {authenticated ? (
@@ -99,7 +101,7 @@ function HomePage() {
 
         <aside className="profile-card" aria-label="Sobre o autor">
           <div className="profile-card-top">
-            <div className="avatar" aria-hidden="true">VS</div>
+          <img src={minhaFoto} alt="Vinicius de Araújo Ferreira Seabra" className="profile-photo" />
             <div>
               <p className="profile-label">UM POUCO SOBRE MIM</p>
               <h2>Vinicius de Araújo Ferreira Seabra</h2>
@@ -109,7 +111,6 @@ function HomePage() {
             Olá, meu nome é Vinicius. Curso o itinerário formativo de Informática
             para a Internet e gosto muito de jogar e usar o Twitter.
           </p>
-          {/* Para adicionar sua foto, substitua o avatar por: <img src="/sua-foto.jpg" alt="Vinicius de Araújo Ferreira Seabra" className="profile-photo" /> */}
           <div className="profile-card-bottom">
             <span>Curioso por tecnologia</span>
             <span className="profile-spark" aria-hidden="true">✳</span>

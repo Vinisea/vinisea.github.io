@@ -32,7 +32,6 @@
 
 .brand-mark {
   display: grid;
-  width: 34px;
   height: 34px;
   place-items: center;
   border-radius: 12px;
@@ -40,7 +39,8 @@
   color: white;
   font-family: var(--display);
   font-size: 19px;
-  letter-spacing: -0.07em;
+  padding: 5px;
+  letter-spacing: 0.1em;
 }
 
 .admin-link {
@@ -192,8 +192,7 @@
 }
 
 .profile-photo {
-  width: 58px;
-  height: 58px;
+  max-width: 9em;
   flex: 0 0 auto;
   border-radius: 19px;
   object-fit: cover;
