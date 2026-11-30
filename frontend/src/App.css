@@ -191,6 +191,14 @@
   font-weight: 700;
 }
 
+.profile-photo {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  border-radius: 19px;
+  object-fit: cover;
+}
+
 .profile-label {
   margin: 0 0 5px;
   color: var(--text-muted);
