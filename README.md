@@ -7,6 +7,27 @@ Esse projeto visa ajudar os professores na correção dos nossos portfólios, to
 * React
 * Node.JS
 
+## Frontend
+
+O frontend usa React e Vite. Para executar localmente:
+
+1. Entre na pasta `frontend` e instale as dependências com `npm install`.
+2. Copie `.env.example` para `.env`. O valor padrão local aponta para `http://localhost:3333/api`.
+3. Inicie o frontend com `npm run dev`.
+
+O endereço da API pode ser configurado pela variável `VITE_API_URL`. O frontend usa por padrão a API publicada em `https://vinisea-github-io.onrender.com/api`; configure esse mesmo valor nas variáveis de ambiente do projeto na Vercel. As URLs relativas das imagens são resolvidas contra o host da API.
+
+Para publicar na Vercel, selecione `frontend` como diretório raiz do projeto, use `npm run build` como comando de build e `dist` como diretório de saída. As telas internas usam rotas com hash, portanto não precisam de regra de rewrite na hospedagem estática.
+
+O portfólio permite escolher inicialmente SESI, SENAI ou todas as instituições; dentro do catálogo é possível filtrar pelas categorias retornadas pela API. A área administrativa inclui cadastro inicial da conta única, login, gestão de atividades e gestão de categorias. O cadastro inicial só funciona enquanto ainda não existir uma conta.
+
+Comandos de validação do frontend, executados dentro da pasta `frontend`:
+
+```sh
+npm run lint
+npm run build
+```
+
 ## Backend
 
 O backend usa Express e Sequelize. SQLite é usado localmente; em produção, configure PostgreSQL com `DATABASE_URL`.
