@@ -58,6 +58,21 @@ export function getCategories() {
   return request('/categoria/listar')
 }
 
+export function createCategory(category) {
+  return request('/categoria/cadastrar', { method: 'POST', body: category })
+}
+
+export function updateCategory(id, category) {
+  return request(`/categoria/atualizar/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: category,
+  })
+}
+
+export function deleteCategory(id) {
+  return request(`/categoria/deletar/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function login(credentials) {
   return request('/user/login', { method: 'POST', body: credentials })
 }

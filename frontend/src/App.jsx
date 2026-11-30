@@ -4,11 +4,14 @@ import {
   getActivity,
   getCategories,
   createActivity,
+  createCategory,
+  deleteCategory,
   deleteActivity,
   login,
   registerAccount,
   resolveImageUrl,
   updateActivity,
+  updateCategory,
 } from './api'
 import {
   addSessionListener,
@@ -944,6 +947,216 @@ function ActivityForm({ activityId }) {
   )
 }
 
+function AdminCategoryManager() {
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+  const [editingId, setEditingId] = useState(null)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    getCategories()
+      .then((categoryData) => {
+        if (active) setCategories(categoryData)
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError instanceof Error ? requestError.message : 'Não foi possível carregar as categorias.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function resetForm() {
+    setEditingId(null)
+    setName('')
+    setDescription('')
+    setError('')
+  }
+
+  function startEditing(category) {
+    setEditingId(category.id_categoria)
+    setName(category.nome)
+    setDescription(category.descricao || '')
+    setError('')
+    setNotice('')
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+
+    const formattedName = name.trim()
+    if (formattedName.length < 2 || formattedName.length > 100) {
+      setError('O nome da categoria deve ter entre 2 e 100 caracteres.')
+      return
+    }
+    if (!/^[A-Za-zÀ-ÖØ-öø-ÿ\s]+$/.test(formattedName)) {
+      setError('O nome da categoria deve conter apenas letras e espaços.')
+      return
+    }
+    if (description.trim().length > 200) {
+      setError('A descrição pode conter até 200 caracteres.')
+      return
+    }
+
+    setSaving(true)
+
+    try {
+      const payload = { nome: formattedName, descricao: description.trim() }
+      if (editingId) {
+        const response = await updateCategory(editingId, payload)
+        setCategories((current) => current.map((category) => (
+          category.id_categoria === editingId ? response.categoria : category
+        )))
+        setNotice('Categoria atualizada com sucesso.')
+      } else {
+        const response = await createCategory(payload)
+        setCategories((current) => [...current, response.categoria])
+        setNotice('Categoria criada com sucesso.')
+      }
+
+      resetForm()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Não foi possível salvar a categoria.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(category) {
+    if (!window.confirm(`Excluir a categoria "${category.nome}"? Essa ação não pode ser desfeita.`)) return
+
+    setDeletingId(category.id_categoria)
+    setError('')
+    setNotice('')
+
+    try {
+      await deleteCategory(category.id_categoria)
+      setCategories((current) => current.filter((item) => item.id_categoria !== category.id_categoria))
+      if (editingId === category.id_categoria) resetForm()
+      setNotice('Categoria excluída com sucesso.')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Não foi possível excluir a categoria.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  return (
+    <main className="admin-page page-width">
+      <a className="back-link" href="#/admin">← Voltar ao painel</a>
+      <div className="admin-heading admin-list-heading">
+        <p className="eyebrow">ORGANIZAÇÃO DO PORTFÓLIO</p>
+        <h1>Áreas de conhecimento</h1>
+        <p>Crie categorias para agrupar atividades e facilitar a exploração dos projetos.</p>
+      </div>
+      {notice && <p className="form-success" role="status">{notice}</p>}
+      {error && <p className="form-error category-error" role="alert">{error}</p>}
+      <div className="category-management-layout">
+        <form className="category-form" onSubmit={handleSubmit}>
+          <p className="eyebrow">{editingId ? 'ATUALIZE UMA ÁREA' : 'NOVA ÁREA'}</p>
+          <h2>{editingId ? 'Editar categoria' : 'Criar categoria'}</h2>
+          <div className="form-field">
+            <label htmlFor="category-name">Nome</label>
+            <input
+              autoComplete="off"
+              id="category-name"
+              maxLength={100}
+              minLength={2}
+              onChange={(event) => setName(event.target.value)}
+              required
+              value={name}
+            />
+            <span className="field-hint">Use letras e espaços, entre 2 e 100 caracteres.</span>
+          </div>
+          <div className="form-field">
+            <label htmlFor="category-description">Descrição <span>(opcional)</span></label>
+            <textarea
+              id="category-description"
+              maxLength={200}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={4}
+              value={description}
+            />
+            <span className="field-hint">{description.length}/200 caracteres</span>
+          </div>
+          <div className="category-form-actions">
+            {editingId && <button className="button button-light" onClick={resetForm} type="button">Cancelar</button>}
+            <button className="button button-dark" disabled={saving} type="submit">
+              {saving ? 'Salvando…' : editingId ? 'Salvar alterações' : 'Criar categoria'}
+            </button>
+          </div>
+        </form>
+
+        <section className="category-list" aria-labelledby="category-list-heading">
+          <div className="category-list-heading">
+            <div>
+              <p className="eyebrow">CATEGORIAS CADASTRADAS</p>
+              <h2 id="category-list-heading">Suas áreas</h2>
+            </div>
+            <span className="category-count">{categories.length}</span>
+          </div>
+          {loading ? (
+            <p className="catalog-message" role="status">Carregando categorias…</p>
+          ) : categories.length ? (
+            <div className="category-card-list">
+              {categories.map((category) => (
+                <article className="category-management-card" key={category.id_categoria}>
+                  <div>
+                    <h3>{category.nome}</h3>
+                    <p>{category.descricao || 'Sem descrição adicional.'}</p>
+                  </div>
+                  <div className="category-card-actions">
+                    <button
+                      aria-label={`Editar ${category.nome}`}
+                      className="small-action"
+                      onClick={() => startEditing(category)}
+                      type="button"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      className="small-action small-action-danger"
+                      disabled={deletingId === category.id_categoria}
+                      onClick={() => handleDelete(category)}
+                      type="button"
+                    >
+                      {deletingId === category.id_categoria ? 'Excluindo…' : 'Excluir'}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="catalog-message catalog-empty">
+              <span className="placeholder-mark" aria-hidden="true">✳</span>
+              <h2>Comece pela primeira categoria.</h2>
+              <p>Ela ficará disponível para filtrar atividades no portfólio.</p>
+            </div>
+          )}
+          <p className="category-delete-hint">
+            Uma categoria vinculada a atividades pode não ser removida pela API.
+          </p>
+        </section>
+      </div>
+    </main>
+  )
+}
+
 function AdminDashboard() {
   const [counts, setCounts] = useState({ activities: null, categories: null })
   const [error, setError] = useState('')
@@ -1050,6 +1263,8 @@ function App() {
         <ActivityForm />
       ) : location.path.startsWith('/admin/atividades/') ? (
         <ActivityForm activityId={location.path.split('/')[3]} />
+      ) : location.path === '/admin/categorias' ? (
+        <AdminCategoryManager />
       ) : adminPage ? (
         <AdminDashboard />
       ) : location.path === '/catalogo' ? (
