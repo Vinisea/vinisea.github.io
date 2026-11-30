@@ -13,7 +13,7 @@ export const conn = databaseURL
         ? {
             ssl: {
               require: true,
-              rejectUnauthorized: true,
+              rejectUnauthorized: false,
             },
           }
         : {},
